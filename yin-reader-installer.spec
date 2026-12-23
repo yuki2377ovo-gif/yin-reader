@@ -6,7 +6,7 @@ a = Analysis(
     [str(Path(SPECPATH) / 'installer.py')],
     pathex=[str(Path(SPECPATH))],
     binaries=[],
-    datas=[(str(Path(SPECPATH).parent / 'client-v1.1.0' / 'yin-reader-windows-x64.zip'), '.'), (str(Path(SPECPATH) / 'icon.ico'), '.')],
+    datas=[(str(Path(SPECPATH).parent / 'client-v1.1.1' / 'yin-reader-windows-x64.zip'), '.'), (str(Path(SPECPATH) / 'icon.ico'), '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

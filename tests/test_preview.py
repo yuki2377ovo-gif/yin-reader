@@ -109,9 +109,14 @@ class SettingsPreviewTests(unittest.TestCase):
         self.assertEqual(self.window.page_data.start, anchor)
 
     def test_eyedropper_applies_screen_color_to_background(self):
-        self.dialog.apply_picked_color('#223344')
+        self.window.apply_picked_color('#223344')
         self.assertEqual(self.window.cfg['bg_color'], '#223344')
         self.assertIn('#223344', self.dialog.bg.text())
+
+    def test_toolbar_has_direct_eyedropper_button(self):
+        labels = [button.text() for button in self.window.buttons]
+        self.assertIn('🖊', labels)
+        self.assertNotIn('🖊 吸取屏幕颜色', [button.text() for button in self.dialog.findChildren(reader.QPushButton)])
 
 
 if __name__ == '__main__':

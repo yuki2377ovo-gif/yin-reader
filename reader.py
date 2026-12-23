@@ -34,7 +34,7 @@ WELCOME = '''隐读
 
 滚轮向下或按 → 翻到下一页；滚轮向上或按 ← 返回。
 
-顶部空白处可以拖动窗口，右下角可以拉伸大小。点「⚙」选择比例、字体和颜色。
+顶部空白处可以拖动窗口，右下角可以拉伸大小。点「🖊」吸取屏幕颜色，点「⚙」选择比例、字体和颜色。
 
 背景默认透明。移开鼠标后，工具栏会自动消失。
 
@@ -51,7 +51,7 @@ DEFAULTS = dict(width=250, height=320, x=None, y=None, ratio='自由', font='Mic
                 bg_opacity=0, line_spacing=165, topmost=True, last_path='', progress={},
                 speech_rate=0, speech_volume=70, speech_voice='', speech_continue_hidden=True,
                 last_update_check=0)
-APP_VERSION = '1.1.0'
+APP_VERSION = '1.1.1'
 
 
 def make_icon():
@@ -167,8 +167,6 @@ class SettingsDialog(QDialog):
     def __init__(self, reader):
         super().__init__(reader, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
         self.reader = reader
-        self.eyedropper = None
-        self.reader_was_visible = False
         self.setWindowTitle('隐读 · 阅读设置')
         self.setMinimumWidth(720)
         self.setStyleSheet('''
@@ -227,12 +225,7 @@ class SettingsDialog(QDialog):
         self.bg = QPushButton('选择背景颜色')
         self.bg.clicked.connect(lambda: self.choose_color('bg_color', self.bg))
         self.color_button(self.bg, reader.cfg['bg_color'])
-        self.pick_bg = QPushButton('🖊 吸取屏幕颜色')
-        self.pick_bg.clicked.connect(self.start_eyedropper)
-        bg_row = QHBoxLayout()
-        bg_row.addWidget(self.bg)
-        bg_row.addWidget(self.pick_bg)
-        form.addRow('背景颜色', bg_row)
+        form.addRow('背景颜色', self.bg)
         self.slider(form, '背景不透明度', 'bg_opacity', 0, 100, '%')
         self.slider(form, '行距', 'line_spacing', 120, 220, '%')
         top = QCheckBox('保持在其他窗口上方')
@@ -274,37 +267,6 @@ class SettingsDialog(QDialog):
         if color.isValid():
             self.reader.change(key, color.name())
             self.color_button(button, color.name())
-
-    def start_eyedropper(self):
-        if self.eyedropper is not None:
-            return
-        self.reader_was_visible = self.reader.isVisible()
-        self.hide()
-        if self.reader_was_visible:
-            self.reader.hide()
-        self.pick_bg.setEnabled(False)
-        self.eyedropper = EyedropperOverlay(self.apply_picked_color, self.cancel_eyedropper)
-        self.eyedropper.show()
-        self.eyedropper.raise_()
-        self.eyedropper.activateWindow()
-
-    def apply_picked_color(self, color_name):
-        self.reader.change('bg_color', color_name)
-        self.color_button(self.bg, color_name)
-        self.finish_eyedropper()
-
-    def cancel_eyedropper(self):
-        self.finish_eyedropper()
-
-    def finish_eyedropper(self):
-        self.eyedropper = None
-        self.pick_bg.setEnabled(True)
-        if self.reader_was_visible:
-            self.reader.show()
-            self.reader.raise_()
-        self.show()
-        self.raise_()
-        self.activateWindow()
 
     def slider(self, form, label, key, low, high, suffix):
         row = QHBoxLayout()
@@ -380,8 +342,11 @@ class Reader(QWidget):
         self.update_thread = None
         self.update_check_silent = False
         self.busy = False
+        self.eyedropper = None
+        self.eyedropper_restore_reader = False
+        self.eyedropper_restore_settings = False
         self.buttons = []
-        for label, tip, callback in [('+', '导入文件 · Ctrl+O', self.open_file), ('▶', '开始 / 暂停听书 · F8', self.toggle_speech), ('⚙', '阅读设置', self.open_settings),
+        for label, tip, callback in [('+', '导入文件 · Ctrl+O', self.open_file), ('▶', '开始 / 暂停听书 · F8', self.toggle_speech), ('🖊', '吸取屏幕颜色', self.start_eyedropper), ('⚙', '阅读设置', self.open_settings),
                                       ('−', '隐藏 · Esc', self.hide_reader), ('×', '退出读书器', self.quit_app)]:
             button = QToolButton(self)
             button.setText(label)
@@ -409,7 +374,7 @@ class Reader(QWidget):
         self.tray.setToolTip('隐读 · Ctrl+Alt+空格 显示 / 隐藏')
         menu = QMenu()
         for label, callback in [('显示 / 隐藏', self.toggle_visible), ('导入文件…', self.open_file),
-                                 ('阅读设置…', self.open_settings), ('听书：播放 / 暂停', self.toggle_speech),
+                                 ('吸取屏幕颜色', self.start_eyedropper), ('阅读设置…', self.open_settings), ('听书：播放 / 暂停', self.toggle_speech),
                                  ('听书：停止', self.stop_speech), ('听书设置…', self.open_audio),
                                  ('检查更新…', self.check_for_updates), ('退出', self.quit_app)]:
             menu.addAction(label, callback)
@@ -482,7 +447,7 @@ class Reader(QWidget):
         if not hasattr(self, 'buttons'):
             return
         for i, button in enumerate(self.buttons):
-            button.setGeometry(self.width() - 148 + i * 28, 5, 26, 26)
+            button.setGeometry(self.width() - 176 + i * 28, 5, 26, 26)
             button.setVisible(self.hovered)
 
     def paintEvent(self, event):
@@ -631,7 +596,7 @@ class Reader(QWidget):
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
-        for label, callback in [('导入文件…', self.open_file), ('阅读设置…', self.open_settings),
+        for label, callback in [('导入文件…', self.open_file), ('吸取屏幕颜色', self.start_eyedropper), ('阅读设置…', self.open_settings),
                                  ('开始 / 暂停听书（F8）', self.toggle_speech), ('停止听书（F9）', self.stop_speech),
                                  ('听书设置…', self.open_audio),
                                  ('上一页', lambda: self.turn_page(-1)), ('下一页', lambda: self.turn_page(1)),
@@ -758,6 +723,44 @@ class Reader(QWidget):
         self.settings.show()
         self.settings.raise_()
         self.settings.activateWindow()
+
+    def start_eyedropper(self):
+        """Open the screen picker from the toolbar without forcing settings open."""
+        if self.eyedropper is not None:
+            return
+        if not self.settings:
+            self.settings = SettingsDialog(self)
+        self.eyedropper_restore_reader = self.isVisible()
+        self.eyedropper_restore_settings = self.settings.isVisible()
+        if self.eyedropper_restore_settings:
+            self.settings.hide()
+        if self.eyedropper_restore_reader:
+            self.hide()
+        self.eyedropper = EyedropperOverlay(self.apply_picked_color, self.cancel_eyedropper)
+        self.eyedropper.show()
+        self.eyedropper.raise_()
+        self.eyedropper.activateWindow()
+
+    def apply_picked_color(self, color_name):
+        self.change('bg_color', color_name)
+        if self.settings:
+            self.settings.color_button(self.settings.bg, color_name)
+        self.finish_eyedropper()
+
+    def cancel_eyedropper(self):
+        self.finish_eyedropper()
+
+    def finish_eyedropper(self):
+        self.eyedropper = None
+        if self.eyedropper_restore_reader:
+            self.show()
+            self.raise_()
+        if self.eyedropper_restore_settings:
+            self.settings.show()
+            self.settings.raise_()
+            self.settings.activateWindow()
+        self.eyedropper_restore_reader = False
+        self.eyedropper_restore_settings = False
 
     def open_file(self):
         self.restore_reader()
